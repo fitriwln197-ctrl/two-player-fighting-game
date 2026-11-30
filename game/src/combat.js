@@ -409,6 +409,7 @@ export function stepMatch(match, pad1, pad2) {
 
   if (match.phase !== PHASE_FIGHT) return match.events;
 
+  match.phaseTime += STEP;
   match.timer -= STEP;
   updateFighter(match, match.p1, match.p2, pad1);
   updateFighter(match, match.p2, match.p1, pad2);
