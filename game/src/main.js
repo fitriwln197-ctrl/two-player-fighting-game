@@ -127,6 +127,8 @@ function runGame() {
         timer: match.timer,
         p1hp: match.p1.hp,
         p2hp: match.p2.hp,
+        p1x: Math.round(match.p1.x),
+        p2x: Math.round(match.p2.x),
         p1rounds: match.p1.roundsWon,
         p2rounds: match.p2.roundsWon,
         matchWinner: match.matchWinner === null ? null : match.matchWinner.def.id,

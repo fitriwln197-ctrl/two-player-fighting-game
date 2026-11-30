@@ -126,6 +126,7 @@ try {
   const deadline = Date.now() + 150000;
   let lastLog = 0;
   let winner = null;
+  let iteration = 0;
   while (Date.now() < deadline) {
     const st = await state();
     if (st === null) throw new Error('window.__ember missing — the game did not boot');
@@ -138,20 +139,26 @@ try {
       lastLog = Date.now();
     }
     if (st.phase === 'fight') {
-      // Close the distance, then trade blows.
-      await hold('KeyD', 'd');
-      await hold('ArrowLeft', 'ArrowLeft');
+      iteration += 1;
+      // Walk toward the opponent (never assume who is on which side: a jump-over
+      // swaps them, and walking the wrong way strands both fighters at the walls).
+      const p1LeftOfP2 = st.p1x < st.p2x;
+      await hold(p1LeftOfP2 ? 'KeyD' : 'KeyA', p1LeftOfP2 ? 'd' : 'a');
+      await hold(p1LeftOfP2 ? 'ArrowLeft' : 'ArrowRight', p1LeftOfP2 ? 'ArrowLeft' : 'ArrowRight');
       await sleep(700);
-      await release('KeyD', 'd');
-      await release('ArrowLeft', 'ArrowLeft');
+      await release(p1LeftOfP2 ? 'KeyD' : 'KeyA', p1LeftOfP2 ? 'd' : 'a');
+      await release(p1LeftOfP2 ? 'ArrowLeft' : 'ArrowRight', p1LeftOfP2 ? 'ArrowLeft' : 'ArrowRight');
       await tap('KeyG', 'g');
       await tap('Period', '.');
       await tap('KeyF', 'f');
       await tap('Comma', ',');
       await tap('KeyH', 'h');
       await tap('Slash', '/');
-      await tap('KeyW', 'w', 120);
-      await tap('ArrowUp', 'ArrowUp', 120);
+      // Only jump now and then: a jump-over swaps the fighters' sides.
+      if (iteration % 5 === 0) {
+        await tap('KeyW', 'w', 120);
+        await tap('ArrowUp', 'ArrowUp', 120);
+      }
     } else {
       await sleep(400);
     }
