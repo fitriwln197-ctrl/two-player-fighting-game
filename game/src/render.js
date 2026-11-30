@@ -164,18 +164,28 @@ export function createRenderer(canvas) {
     drawBody(fighter, def, c, hgt, wid, time, false);
     ctx.restore();
 
-    // Hit flash: a white wash over the body.
+    // Hit flash: the fighter's own silhouette, redrawn in white over the body.
     if (fighter.flash > 0) {
       ctx.save();
-      ctx.globalAlpha = 0.55;
-      ctx.fillStyle = '#ffffff';
-      roundRect(ctx, fighter.x - wid / 2 - 4, fighter.y - hgt - 8, wid + 8, hgt + 8, 12);
-      ctx.fill();
+      ctx.globalAlpha = 0.5;
+      ctx.translate(fighter.x, fighter.y);
+      if (fighter.state !== STATE_KO) {
+        ctx.scale(fighter.facing, 1);
+        ctx.rotate(fighter.state === STATE_HIT || fighter.state === STATE_BLOCKSTUN ? -0.22 : 0);
+      } else {
+        ctx.rotate(-fighter.facing * Math.PI * 0.5 * 0.94);
+        ctx.translate(0, 6);
+      }
+      drawBody(fighter, def, c, hgt, wid, time, fighter.state === STATE_KO, true);
       ctx.restore();
     }
   }
 
-  function drawBody(fighter, def, c, hgt, wid, time, lying) {
+  function drawBody(fighter, def, c, hgt, wid, time, lying, white = false) {
+    const col = white
+      ? { skin: '#ffffff', hair: '#ffffff', hairGlow: '#ffffff', top: '#ffffff', pants: '#ffffff', accent: '#ffffff', boots: '#ffffff' }
+      : c;
+    c = col;
     const phase = fighter.state === STATE_ATTACK ? attackPhase(fighter) : null;
     const move = fighter.attack === null ? null : fighter.attack.key;
     const jump = fighter.state === STATE_JUMP;
@@ -241,7 +251,7 @@ export function createRenderer(canvas) {
       limb(ctx, 6, guardY, 44, guardY - 8, 9, c.skin);
       limb(ctx, -4, guardY + 6, 30, guardY + 8, 9, c.skin);
       if (phase === 'active' || phase === 'startup') {
-        const spec = def.id === 'kira' ? '#ff7a2f' : '#8fd0c9';
+        const spec = white ? '#ffffff' : def.id === 'kira' ? '#ff7a2f' : '#8fd0c9';
         ctx.fillStyle = spec;
         ctx.beginPath();
         ctx.arc(52, guardY - 8, phase === 'active' ? 14 : 9, 0, Math.PI * 2);
@@ -254,12 +264,14 @@ export function createRenderer(canvas) {
     } else if (block) {
       limb(ctx, 6, guardY, 26, guardY - 2, 10, c.skin);
       limb(ctx, -4, guardY + 6, 24, guardY + 14, 10, c.skin);
-      // The block's guard shimmer.
-      ctx.strokeStyle = 'rgba(126, 224, 255, 0.85)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(30, guardY + 4, 26, -Math.PI / 2.4, Math.PI / 2.4);
-      ctx.stroke();
+      // The block's guard shimmer (not part of the white hit-flash silhouette).
+      if (!white) {
+        ctx.strokeStyle = 'rgba(126, 224, 255, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(30, guardY + 4, 26, -Math.PI / 2.4, Math.PI / 2.4);
+        ctx.stroke();
+      }
     } else {
       const raise = fighter.state === STATE_WIN ? -34 : 0;
       limb(ctx, 6, guardY, 24, guardY - 12 + raise, 9, c.skin);
@@ -376,14 +388,18 @@ export function createRenderer(canvas) {
     ctx.font = `800 26px ${'system-ui, sans-serif'}`;
     ctx.textAlign = 'left';
     ctx.fillText(match.p1.def.name, 40, y - 6);
+    const p1NameW = ctx.measureText(match.p1.def.name).width;
+    ctx.font = `600 15px ${'system-ui, sans-serif'}`;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText(`— ${match.p1.def.title}`, 40 + p1NameW + 12, y - 6);
+    ctx.font = `800 26px ${'system-ui, sans-serif'}`;
+    ctx.fillStyle = PALETTE.text;
     ctx.textAlign = 'right';
     ctx.fillText(match.p2.def.name, W - 40, y - 6);
-    ctx.font = `600 13px ${'system-ui, sans-serif'}`;
+    const p2NameW = ctx.measureText(match.p2.def.name).width;
+    ctx.font = `600 15px ${'system-ui, sans-serif'}`;
     ctx.fillStyle = PALETTE.muted;
-    ctx.textAlign = 'left';
-    ctx.fillText(match.p1.def.title, 40, y + barH + 52);
-    ctx.textAlign = 'right';
-    ctx.fillText(match.p2.def.title, W - 40, y + barH + 52);
+    ctx.fillText(`${match.p2.def.title} —`, W - 40 - p2NameW - 12, y - 6);
 
     drawHealthBar(40, y, barW, barH, match.p1.hp / match.p1.def.maxHp, ghost.p1, true, PALETTE.hp);
     drawHealthBar(W - 40 - barW, y, barW, barH, match.p2.hp / match.p2.def.maxHp, ghost.p2, false, PALETTE.hp);
@@ -490,7 +506,7 @@ export function createRenderer(canvas) {
     ctx.fillText('KIRA, the Ember Dancer  —  vs  —  BRAM, the Stone Breaker', W / 2, 262);
     ctx.font = `600 19px ${'system-ui, sans-serif'}`;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('First to two rounds takes the match. Block to chip away nothing — block to survive.', W / 2, 296);
+    ctx.fillText('First to two rounds takes the match. Blocking stops the hurt — but a little chip damage always gets through.', W / 2, 296);
     ctx.restore();
 
     // Controls, two columns.

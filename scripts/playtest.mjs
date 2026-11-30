@@ -4,6 +4,20 @@
 // Usage: node scripts/playtest.mjs [--port 8081]
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * A tiny redirector page: this Chromium build blocks a navigation to localhost from
+ * about:blank (Local Network Access checks treat it as public-to-local), but a
+ * navigation from a file:// page is local-to-local and passes.
+ */
+function redirectorFor(url, tag) {
+  const path = join('/tmp', `ember-redirect-${tag}.html`);
+  writeFileSync(path, `<!doctype html><meta charset="utf-8"><script>location.replace(${JSON.stringify(url)});</script>\n`);
+  return `file://${path}`;
+}
 
 const here = new URL('..', import.meta.url).pathname;
 const port = Number(process.argv.find((a) => a.startsWith('--port='))?.split('=')[1] ?? 8081);
@@ -21,9 +35,17 @@ async function getJson(url) {
 }
 
 const server = spawn(process.execPath, ['serve.ts', '--port', String(port)], { cwd: here, stdio: 'ignore' });
+// This Chromium build refuses to start without a WebGL domain policy (a Hatch hardening
+// switch): hand it the dev-only policy file beside this script, with its SHA-256.
+const policyPath = join(here, 'scripts', 'webgl-policy.txt');
+const policySha = createHash('sha256').update(readFileSync(policyPath)).digest('hex');
 const chrome = spawn('/opt/meta-chromium/chrome', [
-  '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
-  '--window-size=1280,720', '--remote-debugging-port=9223', 'about:blank',
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--no-proxy-server',
+  '--window-size=1280,720', '--remote-debugging-port=9223',
+  `--user-data-dir=/tmp/ember-chrome-playtest`,
+  `--hatch-webgl-allowed-domains-file=${policyPath}`,
+  `--hatch-webgl-allowed-domains-sha256=${policySha}`,
+  'about:blank',
 ], { stdio: 'ignore' });
 
 const errors = [];
@@ -60,7 +82,9 @@ try {
     ws.send(JSON.stringify({ id, method, params }));
   });
 
-  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  // Create the target at a file:// redirector (see redirectorFor above): navigating
+  // to localhost from about:blank is blocked by Local Network Access checks.
+  const { targetId } = await send('Target.createTarget', { url: redirectorFor(`http://127.0.0.1:${port}/`, 'playtest') });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const s = (method, params = {}) => new Promise((resolve, reject) => {
     const id = nextId;
@@ -75,7 +99,6 @@ try {
   await s('Runtime.enable');
   await s('Log.enable');
   await s('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-  await s('Page.navigate', { url: `http://127.0.0.1:${port}/` });
   await sleep(1500);
 
   const state = async () => {

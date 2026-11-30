@@ -70,7 +70,6 @@ function stageSpecial(match) {
 /** The blow that ends the round: Bram at 5 HP, Kira's jab landing, K.O. banner up. */
 function stageKo(match) {
   toFight(match);
-  match.p1.roundsWon = 1; // the pips show this is the deciding round
   match.p1.x = 600;
   match.p2.x = 664;
   match.p1.facing = 1;

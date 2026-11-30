@@ -4,13 +4,26 @@
 // Reads the shot list from shots.json and writes into screenshots/.
 
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/**
+ * A tiny redirector page: this Chromium build blocks a navigation to localhost from
+ * about:blank (Local Network Access checks treat it as public-to-local), but a
+ * navigation from a file:// page is local-to-local and passes. Each shot gets its own
+ * redirector file that forwards to the shot's URL.
+ */
+function redirectorFor(url, tag) {
+  const path = join('/tmp', `ember-redirect-${tag}.html`);
+  writeFileSync(path, `<!doctype html><meta charset="utf-8"><script>location.replace(${JSON.stringify(url)});</script>\n`);
+  return `file://${path}`;
+}
+
 const here = fileURLToPath(new URL('..', import.meta.url));
 const port = Number(process.argv.find((a) => a.startsWith('--port='))?.split('=')[1] ?? 8080);
-const shots = JSON.parse(new (await import('node:fs')).readFileSync(join(here, 'shots.json'), 'utf8'));
+const shots = JSON.parse(readFileSync(join(here, 'shots.json'), 'utf8'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -26,9 +39,17 @@ async function getJson(url) {
 }
 
 const server = spawn(process.execPath, ['serve.ts', '--port', String(port)], { cwd: here, stdio: 'ignore' });
+// This Chromium build refuses to start without a WebGL domain policy (a Hatch hardening
+// switch): hand it the dev-only policy file beside this script, with its SHA-256.
+const policyPath = join(here, 'scripts', 'webgl-policy.txt');
+const policySha = createHash('sha256').update(readFileSync(policyPath)).digest('hex');
 const chrome = spawn('/opt/meta-chromium/chrome', [
-  '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
-  '--window-size=1280,720', '--remote-debugging-port=9222', 'about:blank',
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--no-proxy-server',
+  '--window-size=1280,720', '--remote-debugging-port=9222',
+  `--user-data-dir=/tmp/ember-chrome-shot`,
+  `--hatch-webgl-allowed-domains-file=${policyPath}`,
+  `--hatch-webgl-allowed-domains-sha256=${policySha}`,
+  'about:blank',
 ], { stdio: 'ignore' });
 
 let failed = false;
@@ -62,7 +83,9 @@ try {
   });
 
   for (const shot of shots) {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+    // Create the target at a file:// redirector (see redirectorFor above): navigating
+    // to localhost from about:blank is blocked by Local Network Access checks.
+    const { targetId } = await send('Target.createTarget', { url: redirectorFor(`http://127.0.0.1:${port}/${shot.query}`, shot.name) });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     // Session-scoped calls go through the browser session with sessionId attached.
     const sessionSend = (method, params = {}) => new Promise((resolve, reject) => {
@@ -77,7 +100,6 @@ try {
     await sessionSend('Page.enable');
     await sessionSend('Runtime.enable');
     await sessionSend('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
-    await sessionSend('Page.navigate', { url: `http://127.0.0.1:${port}/${shot.query}` });
     let ready = false;
     for (let i = 0; i < 60 && !ready; i += 1) {
       await sleep(250);
